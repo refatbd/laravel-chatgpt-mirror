@@ -131,6 +131,8 @@ class BrowserPatchManager
         $jsonExtraOrigin = json_encode(rtrim($extraUpstreamOrigin, '/'), JSON_UNESCAPED_SLASHES);
         $proxyCdnAssets = config('mirror.browser.proxy_cdn_assets', false) ? 'true' : 'false';
         $backendPrefix = json_encode('/' . trim((string) config('mirror.routes.backend_prefix', 'backend-api'), '/') . '/', JSON_UNESCAPED_SLASHES);
+        $rawInternal = trim((string) config('mirror.saas.internal_prefix', '/_unigpt'), '/');
+        $internalPrefix = json_encode('/' . ($rawInternal !== '' ? $rawInternal : '_unigpt') . '/', JSON_UNESCAPED_SLASHES);
 
         return <<<HTML
 <script data-mirror-patch="early">
@@ -141,6 +143,7 @@ class BrowserPatchManager
     var extraUpstream = {$jsonExtraOrigin};
     var localRoot = localOrigin + (basePath || '');
     var backendPrefix = {$backendPrefix};
+    var internalPrefix = {$internalPrefix};
     var localWs = localOrigin.replace(/^http/i, 'ws');
 
     function rewriteUrl(u) {
@@ -164,7 +167,7 @@ class BrowserPatchManager
         if (u.indexOf('/c/') === 0 || u.indexOf('/g/') === 0 || u.indexOf('/library') === 0 || u.indexOf('/plugins') === 0 || u.indexOf('/gpts') === 0) {
           return u;
         }
-        if (u.charAt(0) === '/' && u.charAt(1) !== '/' && u.indexOf(basePath + '/') !== 0 && u.indexOf('/_unigpt/') !== 0 && u.indexOf('/ces/') !== 0) {
+        if (u.charAt(0) === '/' && u.charAt(1) !== '/' && u.indexOf(basePath + '/') !== 0 && u.indexOf(internalPrefix) !== 0 && u.indexOf('/ces/') !== 0) {
           u = basePath + u;
         }
       }
@@ -327,7 +330,7 @@ class BrowserPatchManager
         var orig = window.history[fn];
         if (typeof orig === 'function') {
           window.history[fn] = function(state, title, url) {
-            if (typeof url === 'string' && url.charAt(0) === '/' && url.charAt(1) !== '/' && url.indexOf(basePath + '/') !== 0 && url !== basePath) {
+            if (typeof url === 'string' && url.charAt(0) === '/' && url.charAt(1) !== '/' && url.indexOf(basePath + '/') !== 0 && url !== basePath && url.indexOf(internalPrefix) !== 0) {
               url = basePath + url;
             }
             return orig.call(this, state, title, url);

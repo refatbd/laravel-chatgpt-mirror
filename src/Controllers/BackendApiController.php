@@ -168,11 +168,14 @@ class BackendApiController extends Controller
         $token = $ctx['token'];
         if (!$token && empty($ctx['skip_token_pool'])) {
             if (($ctx['meta']['pool_status'] ?? null) === 'busy') {
+                $poolHeader = (string) config('mirror.saas.pool_status_header', 'X-UniGPT-Pool-Status');
+                $poolCode = (string) config('mirror.saas.pool_busy_code', 'unigpt_pool_busy');
                 $request->attributes->set('unigpt_local_pool_busy', true);
+                $request->attributes->set('mirror_local_pool_busy', true);
                 return response()->json([
                     'detail' => 'This workspace is busy. Please try again in a moment.',
-                    'code' => 'unigpt_pool_busy',
-                ], 503, ['Retry-After' => '1', 'X-UniGPT-Pool-Status' => 'busy', 'Cache-Control' => 'no-store']);
+                    'code' => $poolCode,
+                ], 503, ['Retry-After' => '1', $poolHeader => 'busy', 'Cache-Control' => 'no-store']);
             }
 
             return response()->json(['detail' => 'No active ChatGPT session token in pool'], 503);
@@ -323,7 +326,8 @@ class BackendApiController extends Controller
                 $relay = is_callable($writer);
                 if ($relay) {
                     $streamHeaders['Content-Type'] = 'application/octet-stream';
-                    $streamHeaders['X-UniGPT-Live-Relay'] = '1';
+                    $liveRelayHeader = (string) config('mirror.saas.live_relay_header', 'X-UniGPT-Live-Relay');
+                    $streamHeaders[$liveRelayHeader] = '1';
                 }
 
                 return response()->stream(function () use ($upstream, $status, $releaseOnce, $observer, $request, $path, $ctx, $writer, $relay, $streamTimeout): void {

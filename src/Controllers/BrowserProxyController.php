@@ -196,12 +196,13 @@ class BrowserProxyController extends Controller
             $upstreamTarget = $baseOverride ?: (string) config('mirror.upstream', 'https://chatgpt.com');
             $upstreamHost = parse_url($upstreamTarget, PHP_URL_HOST) ?: 'chatgpt.com';
 
+            $internalPrefix = '/' . (trim((string) config('mirror.saas.internal_prefix', '/_unigpt'), '/') ?: '_unigpt') . '/';
             $clientReferer = $request->header('Referer');
             $deepReferer = 'https://' . $upstreamHost . '/';
             if ($clientReferer && is_string($clientReferer)) {
                 $refParts = parse_url($clientReferer);
                 $refPath = $refParts['path'] ?? '/';
-                if (!str_starts_with($refPath, '/_unigpt/')) {
+                if (!str_starts_with($refPath, $internalPrefix)) {
                     $deepReferer = 'https://' . $upstreamHost . $refPath . (!empty($refParts['query']) ? '?' . $refParts['query'] : '');
                 }
             }
@@ -242,7 +243,15 @@ class BrowserProxyController extends Controller
                 }
                 $clientCookie = $request->header('Cookie');
                 if ($clientCookie) {
-                    $localNames = ['mirror_control', 'unigpt_proxy_session', 'unigpt_device_uuid', 'xsrf-token', strtolower((string) config('session.cookie'))];
+                    $extraBlocked = array_map(
+                        static fn ($c): string => strtolower(trim((string) $c)),
+                        (array) config('mirror.saas.blocked_client_cookies', ['mirror_control', 'unigpt_proxy_session', 'unigpt_device_uuid'])
+                    );
+                    $localNames = array_values(array_unique(array_merge([
+                        'mirror_control',
+                        'xsrf-token',
+                        strtolower((string) config('session.cookie')),
+                    ], $extraBlocked)));
                     foreach (explode(';', $clientCookie) as $cookie) {
                         $cookie = trim($cookie);
                         $name = strtolower(trim(explode('=', $cookie, 2)[0]));
@@ -421,11 +430,13 @@ class BrowserProxyController extends Controller
 
     private function workspaceBusyResponse(Request $request, array $ctx): Response
     {
-        $headers = ['Retry-After' => '1', 'X-UniGPT-Pool-Status' => 'busy', 'Cache-Control' => 'private, no-store'];
+        $poolHeader = (string) config('mirror.saas.pool_status_header', 'X-UniGPT-Pool-Status');
+        $poolCode = (string) config('mirror.saas.pool_busy_code', 'unigpt_pool_busy');
+        $headers = ['Retry-After' => '1', $poolHeader => 'busy', 'Cache-Control' => 'private, no-store'];
         if (!$request->isMethod('get') || $request->expectsJson() || !str_contains((string) $request->header('Accept'), 'text/html')) {
             return response()->json([
                 'error' => 'This workspace is busy. Please try again in a moment.',
-                'code' => 'unigpt_pool_busy',
+                'code' => $poolCode,
             ], 503, $headers);
         }
 

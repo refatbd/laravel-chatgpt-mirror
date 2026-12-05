@@ -608,4 +608,69 @@ class V22SaaSHooksTest extends TestCase
 
         $this->assertCount(0, $history);
     }
+
+    public function test_configurable_saas_identifiers_override_cookies_headers_and_internal_prefix(): void
+    {
+        config([
+            'session.cookie' => 'test_app_session',
+            'mirror.saas.internal_prefix' => '/_uniai',
+            'mirror.saas.blocked_client_cookies' => ['mirror_control', 'uniai_proxy_session', 'uniai_device_uuid'],
+            'mirror.saas.pool_status_header' => 'X-UniAI-Pool-Status',
+            'mirror.saas.pool_busy_code' => 'uniai_pool_busy',
+            'mirror.saas.live_relay_header' => 'X-UniAI-Live-Reply',
+        ]);
+
+        // 1. BrowserPatchManager preserves /_uniai/ paths in subpath mode (both fetch/rewriteUrl & history.pushState)
+        $patcher = app(BrowserPatchManager::class);
+        $patchedHtml = $patcher->patchHtml('<html><head></head><body></body></html>', 'http://localhost', '/w/gpt-one');
+        $this->assertStringContainsString('var internalPrefix = "/_uniai/";', $patchedHtml);
+        $this->assertStringContainsString('u.indexOf(internalPrefix) !== 0', $patchedHtml);
+
+        // 2. BrowserProxyController strips configured blocked cookies & ignores internal_prefix Referer
+        $token = new MirrorToken(['session_token' => 'srv-sess-token']);
+        Mirror::resolveWebContextUsing(fn () => ['token' => $token]);
+
+        $mock = new MockHandler([new Psr7Response(200, ['Content-Type' => 'text/html'], '<html></html>')]);
+        $controller = new BrowserProxyController(
+            $patcher,
+            app(UrlRewriter::class),
+            app(TokenPoolManager::class),
+            app(SecurityService::class),
+            app(MirrorCache::class),
+            new Client(['handler' => HandlerStack::create($mock), 'base_uri' => 'https://chatgpt.com']),
+        );
+
+        $request = Request::create('http://localhost/chat', server: [
+            'HTTP_COOKIE' => 'uniai_proxy_session=secret; uniai_device_uuid=dev-1; oai-did=keep-me',
+            'HTTP_REFERER' => 'http://localhost/_uniai/sso?token=abc',
+        ]);
+        $this->assertSame(200, $controller->proxy($request, 'chat')->getStatusCode());
+        $this->assertSame('__Secure-next-auth.session-token=srv-sess-token; oai-did=keep-me', $mock->getLastRequest()->getHeaderLine('Cookie'));
+        $this->assertSame('https://chatgpt.com/', $mock->getLastRequest()->getHeaderLine('Referer'));
+
+        // 3. Busy responses & live relay headers use configured saas.* values
+        Mirror::resolveWebContextUsing(fn () => ['meta' => ['pool_status' => 'busy', 'fail_on_missing_token' => true]]);
+        $this->getJson('/backend-api/gizmos/snorlax/sidebar')
+            ->assertStatus(503)
+            ->assertHeader('X-UniAI-Pool-Status', 'busy')
+            ->assertJsonPath('code', 'uniai_pool_busy');
+
+        $busyBrowser = $controller->proxy(Request::create('http://localhost/c/sample', server: ['HTTP_ACCEPT' => 'application/json']), 'c/sample');
+        $this->assertSame(503, $busyBrowser->getStatusCode());
+        $this->assertSame('busy', $busyBrowser->headers->get('X-UniAI-Pool-Status'));
+        $this->assertSame('uniai_pool_busy', json_decode((string) $busyBrowser->getContent(), true)['code']);
+
+        $sseMock = new MockHandler([new Psr7Response(200, ['Content-Type' => 'text/event-stream'], "data: [DONE]\n\n")]);
+        $this->app->instance(BackendApiController::class, new BackendApiController(
+            app(TokenPoolManager::class),
+            app(ChatGptClient::class),
+            $patcher,
+            new Client(['handler' => HandlerStack::create($sseMock)]),
+        ));
+        Mirror::resolveWebContextUsing(fn () => ['skip_token_pool' => true]);
+        $relayReq = Request::create('http://localhost/backend-api/f/conversation', 'POST');
+        $relayReq->attributes->set('mirror_live_reply_writer', static function (): void {});
+        $relayRes = app(BackendApiController::class)->dispatchProxy($relayReq, '/backend-api/f/conversation', 'f/conversation');
+        $this->assertSame('1', $relayRes->headers->get('X-UniAI-Live-Reply'));
+    }
 }

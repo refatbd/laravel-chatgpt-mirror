@@ -184,4 +184,22 @@ return [
         'decay_seconds' => (int) env('MIRROR_RATE_LIMIT_DECAY_SECONDS', 60),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Host SaaS Integration Hooks & Identifiers
+    |--------------------------------------------------------------------------
+    */
+    'saas' => [
+        'internal_prefix' => env('MIRROR_SAAS_INTERNAL_PREFIX', '/_unigpt'),
+        'blocked_client_cookies' => [
+            'mirror_control',
+            'unigpt_proxy_session',
+            'unigpt_device_uuid',
+        ],
+        'pool_status_header' => env('MIRROR_SAAS_POOL_STATUS_HEADER', 'X-UniGPT-Pool-Status'),
+        'pool_busy_code' => env('MIRROR_SAAS_POOL_BUSY_CODE', 'unigpt_pool_busy'),
+        'live_relay_header' => env('MIRROR_SAAS_LIVE_RELAY_HEADER', 'X-UniGPT-Live-Reply'),
+        'tab_server_header' => env('MIRROR_SAAS_TAB_SERVER_HEADER', 'X-UniGPT-Tab-Server'),
+    ],
+
 ];
