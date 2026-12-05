@@ -46,6 +46,12 @@ $registerApiRoutes = static function () use (
     $adminExtraMiddleware,
     $features
 ): void {
+    // Suppress browser Statsig telemetry pings cleanly when openai_prefix is mounted at /v1
+    if ($features['backend_proxy'] || $features['openai_api']) {
+        Route::any('/v1/sdk_exception', static fn () => response('', 204, ['Cache-Control' => 'no-store']));
+        Route::any('/v1/initialize', static fn () => response()->json(['has_updates' => false], 200, ['Cache-Control' => 'no-store']));
+    }
+
     // 1. OpenAI-compatible Gateway (/v1/*)
     if ($features['openai_api']) {
         Route::middleware($apiExtraMiddleware)->group(function () use ($openaiPrefix): void {

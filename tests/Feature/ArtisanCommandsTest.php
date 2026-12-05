@@ -118,4 +118,30 @@ class ArtisanCommandsTest extends TestCase
             File::deleteDirectory($tmpDir);
         }
     }
+
+    public function test_install_removes_zero_byte_favicon_but_preserves_custom_favicon(): void
+    {
+        $faviconPath = public_path('favicon.ico');
+        File::ensureDirectoryExists(dirname($faviconPath));
+
+        $hadOriginal = is_file($faviconPath);
+        $originalBytes = $hadOriginal ? (string) File::get($faviconPath) : null;
+
+        try {
+            File::put($faviconPath, '');
+            $this->artisan('mirror:install')->assertSuccessful();
+            $this->assertFileDoesNotExist($faviconPath);
+
+            File::put($faviconPath, 'custom-chatgpt-ico');
+            $this->artisan('mirror:install')->assertSuccessful();
+            $this->assertFileExists($faviconPath);
+            $this->assertSame('custom-chatgpt-ico', (string) File::get($faviconPath));
+        } finally {
+            if ($hadOriginal && $originalBytes !== null) {
+                File::put($faviconPath, $originalBytes);
+            } elseif (is_file($faviconPath)) {
+                @unlink($faviconPath);
+            }
+        }
+    }
 }

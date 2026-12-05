@@ -510,4 +510,102 @@ class V22SaaSHooksTest extends TestCase
         $res->assertOk();
         $this->assertSame('/images/ecosystem/apps/appgarden/' . $uniq, $history[0]['request']->getUri()->getPath());
     }
+
+    public function test_standalone_cdn_v2_and_favicon_hit_pre_db_fast_path_with_immutable_cache_headers(): void
+    {
+        $assetsDir = storage_path('framework/mirror-assets');
+        $clearAssetsDir = static function () use ($assetsDir): void {
+            if (!is_dir($assetsDir)) {
+                return;
+            }
+            foreach (glob($assetsDir . '/*') ?: [] as $cachedFile) {
+                if (is_file($cachedFile)) {
+                    @unlink($cachedFile);
+                }
+            }
+        };
+        $clearAssetsDir();
+
+        try {
+            $history = [];
+            $hash = bin2hex(random_bytes(6));
+            $mock = new MockHandler([
+                new Psr7Response(200, ['Content-Type' => 'application/javascript'], 'export const x = "https://chatgpt.com/backend-api/test";'),
+                new Psr7Response(200, ['Content-Type' => 'image/x-icon'], 'ICO_BYTES'),
+            ]);
+            $stack = HandlerStack::create($mock);
+            $stack->push(Middleware::history($history));
+            $this->app->instance(Client::class, new Client(['handler' => $stack]));
+
+            $this->app->instance(BrowserProxyController::class, new BrowserProxyController(
+                app(BrowserPatchManager::class),
+                app(UrlRewriter::class),
+                app(TokenPoolManager::class),
+                app(SecurityService::class),
+                app(MirrorCache::class),
+                new Client(['handler' => $stack, 'base_uri' => 'https://chatgpt.com']),
+            ));
+
+            MirrorToken::create([
+                'name' => 'Standalone CDN Check',
+                'email' => 'cdn-fast@example.com',
+                'session_token' => 'sess-cdn-fast',
+                'access_token' => 'jwt-cdn-fast',
+                'status' => 'active',
+            ]);
+
+            // Pre-DB fast path caches and hits on repeat without querying upstream again.
+            $jsPath = "/cdn/v2/assets/async/chunk.{$hash}.js";
+            $first = $this->get($jsPath);
+            $first->assertOk();
+            $this->assertStringContainsString('immutable', strtolower((string) $first->headers->get('Cache-Control')));
+            $this->assertSame('Host', $first->headers->get('Vary'));
+
+            $second = $this->get($jsPath);
+            $second->assertOk();
+            $this->assertStringContainsString('immutable', strtolower((string) $second->headers->get('Cache-Control')));
+            $this->assertCount(1, $history);
+
+            // Repeat /favicon.ico hits pre-DB fast path with 0 extra upstream requests.
+            $fav1 = $this->get('/favicon.ico');
+            $fav1->assertOk();
+            $this->assertSame('ICO_BYTES', $fav1->getContent());
+            $this->assertSame('Host', $fav1->headers->get('Vary'));
+
+            $fav2 = $this->get('/favicon.ico');
+            $fav2->assertOk();
+            $this->assertSame('ICO_BYTES', $fav2->getContent());
+            $this->assertCount(2, $history);
+        } finally {
+            $clearAssetsDir();
+        }
+    }
+
+    public function test_telemetry_noop_and_websocket_upgrade_short_circuit_without_upstream_calls(): void
+    {
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([]));
+        $stack->push(Middleware::history($history));
+        $this->app->instance(Client::class, new Client(['handler' => $stack]));
+
+        $this->app->instance(BrowserProxyController::class, new BrowserProxyController(
+            app(BrowserPatchManager::class),
+            app(UrlRewriter::class),
+            app(TokenPoolManager::class),
+            app(SecurityService::class),
+            app(MirrorCache::class),
+            new Client(['handler' => $stack, 'base_uri' => 'https://chatgpt.com']),
+        ));
+
+        $this->post('/ces/v1/rgstr?k=client-test', ['events' => []])->assertStatus(204);
+        $this->post('/ces/statsc/flush', [])->assertStatus(204);
+        $this->post('/ces/v1/telemetry/intake', [])->assertStatus(204);
+        $this->post('/v1/sdk_exception', [])->assertStatus(204);
+        $this->post('/v1/initialize', [])->assertStatus(200)->assertJson(['has_updates' => false]);
+
+        $wsRes = $this->get('/p16/ws/user/user-123', ['Upgrade' => 'websocket', 'Connection' => 'Upgrade']);
+        $wsRes->assertStatus(426);
+
+        $this->assertCount(0, $history);
+    }
 }

@@ -16,7 +16,7 @@ Developed by [Mostafizur Rahman Refat](https://github.com/refatbd).
 | Interface | Default URL | Description |
 | :--- | :--- | :--- |
 | **Settings & Admin Dashboard** | `/mirror/admin` | **Clean Light-Mode Control Panel.** Paste/upload `token.txt`, monitor active accounts, configure pool/proxy/CORS/rate-limit/Redis settings live in DB, and inspect sanitized failure logs. |
-| **Help & About Reference** | `/mirror/help` | Searchable setup guide, feature matrix, dynamic `.env` reference, server deployment recipes, SDK snippets, and troubleshooting guide (aliases: `/help`, `/about`). |
+| **Help & About Reference** | `/mirror/help` | Searchable interactive 12-section guide with sticky TOC navigation, beginner `/api/auth/session` + `Cookie-Editor` setup walkthrough, full `.env` / `config/mirror.php` map, Native API & codecs reference, SaaS hooks guide, and troubleshooting (aliases: `/help`, `/about`). |
 | **Mirror API Playground** | `/mirror/playground` | Interactive browser UI for testing `/v1/chat/completions`, `/v1/responses`, custom system instructions, hotkeys, and binary format codecs. |
 | **Swagger UI API Docs** | `/mirror/api-docs` | Local offline-capable OpenAPI `3.1.0` documentation rendered from `/mirror/openapi` (`?format=json` or `?format=yaml`). |
 | **OpenAI Gateway Endpoints** | `/v1/*` | Drop-in `/v1/models`, `/v1/chat/completions` (sync, SSE streaming, client tools, history continuation & rebase), `/v1/responses`, `/v1/capabilities`. |
@@ -43,7 +43,7 @@ Install the package via Composer:
 composer require refatbd/laravel-chatgpt-mirror
 ```
 
-Run the installer to publish configuration and migrate tables:
+Run the installer to publish configuration, migrate tables, generate `MIRROR_API_KEY`, and remove any 0-byte Laravel `public/favicon.ico` stub so proxied favicon caching works cleanly:
 
 ```bash
 php artisan mirror:install
@@ -137,7 +137,7 @@ public function boot(): void
 }
 ```
 
-You can also customize route middleware arrays in `config/mirror.php` (`routes.admin_middleware`, `routes.web_middleware`, `routes.api_middleware`), call `Mirror::ignoreMigrations()` / `Mirror::ignoreRoutes()` inside `AppServiceProvider::register()`, or call the engine directly from Laravel Jobs/Services:
+You can also customize route middleware arrays in `config/mirror.php` (`routes.admin_middleware`, `routes.web_middleware`, `routes.api_middleware`), register multi-tenant Web Proxy & streaming hooks (`Mirror::shouldProxyRequestUsing()`, `Mirror::resolveWebContextUsing()`, `Mirror::customizeBrowserSessionUsing()`, `Mirror::interceptBackendRequestUsing()`, `Mirror::observeBackendStreamUsing()`, `Mirror::filterBackendResponseUsing()`, `Mirror::injectBrowserHtmlUsing()`, `Mirror::filterBrowserResponseHeadersUsing()` — see `/mirror/help#saas-hooks`), call `Mirror::ignoreMigrations()` / `Mirror::ignoreRoutes()` inside `AppServiceProvider::register()`, or call the engine directly from Laravel Jobs/Services:
 
 ```php
 $reply = Mirror::chat(
@@ -163,10 +163,12 @@ MIRROR_HELP_ENABLED=true
 MIRROR_DOCS_ENABLED=true
 MIRROR_ROOT_ALIASES=true
 
-# API Auth & Upstream
+# API Auth, Allowed Hosts & Upstream
 MIRROR_API_KEY=sk-mirror-your-secret-key-here
+MIRROR_ALLOWED_HOSTS=
 MIRROR_UPSTREAM=https://chatgpt.com
 MIRROR_VERIFY_SSL=true
+MIRROR_BROWSER_PROXY_CDN_ASSETS=false
 
 # Pool & Timeouts
 MIRROR_POOL_STRATEGY=least_busy
@@ -227,7 +229,7 @@ php artisan mirror:health
 ## Managing ChatGPT Accounts (`token.txt`)
 
 ### Via Admin Dashboard (`/mirror/admin`)
-Paste the entire `chatgpt.com/api/auth/session` JSON dump (`token.txt`), Cookie header, Netscape cookies, cURL snippet, or select a `token.txt` file directly and click **Extract, Verify & Save Account**.
+Visit `/mirror/help#setup-steps` for a full beginner walkthrough. Open `chatgpt.com/api/auth/session` (save as `token.txt`) or export cookies as JSON using `Cookie-Editor`, paste or drop the file into `/mirror/admin`, and click **Extract, Verify & Save Account**.
 
 ### Via Artisan CLI
 ```bash

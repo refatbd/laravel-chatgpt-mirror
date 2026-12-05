@@ -32,6 +32,7 @@ class InstallCommand extends Command
 
         // 3. Check for MIRROR_API_KEY in .env
         $this->ensureApiKey();
+        $this->removeEmptyStarterFavicon();
 
         // 4. Optional production web server setup
         $server = strtolower(trim((string) ($this->option('server') ?? '')));
@@ -66,6 +67,19 @@ class InstallCommand extends Command
             $apiKey = 'sk-mirror-' . Str::random(40);
             file_put_contents($envPath, PHP_EOL . "MIRROR_API_KEY={$apiKey}" . PHP_EOL, FILE_APPEND);
             $this->info("🔑 Generated new MIRROR_API_KEY in .env: {$apiKey}");
+        }
+    }
+
+    /**
+     * Remove Laravel's 0-byte starter favicon placeholder so browsers cache the proxied favicon cleanly.
+     */
+    protected function removeEmptyStarterFavicon(): void
+    {
+        $faviconPath = function_exists('public_path') ? public_path('favicon.ico') : '';
+        if ($faviconPath !== '' && is_file($faviconPath) && filesize($faviconPath) === 0) {
+            if (@unlink($faviconPath)) {
+                $this->info('🧹 Removed empty 0-byte public/favicon.ico stub so proxied favicon caching works cleanly.');
+            }
         }
     }
 }

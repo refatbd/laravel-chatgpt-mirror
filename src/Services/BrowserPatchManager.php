@@ -168,7 +168,21 @@ class BrowserPatchManager
           u = basePath + u;
         }
       }
-      if (u.indexOf('https://ab.chatgpt.com') === 0 || u.indexOf('https://rum.browser-intake-datadoghq.com') === 0) {
+      if (
+        u.indexOf('https://ab.chatgpt.com/v1/initialize') === 0
+      ) {
+        return localOrigin + '/v1/initialize';
+      }
+      if (
+        u.indexOf('https://ab.chatgpt.com') === 0 ||
+        u.indexOf('https://rum.browser-intake-datadoghq.com') === 0 ||
+        u.indexOf('https://browser-intake-datadoghq.com') === 0 ||
+        u.indexOf('https://statsigapi.net') === 0 ||
+        u.indexOf('https://events.statsigapi.net') === 0 ||
+        u.indexOf('https://featuregates.org') === 0 ||
+        u.indexOf('https://prodregistryv2.org') === 0 ||
+        u.indexOf('https://bzr.openai.com') === 0
+      ) {
         return localOrigin + '/ces/noop';
       }
       return u;
@@ -178,6 +192,31 @@ class BrowserPatchManager
       try {
         if (typeof u !== 'string') return u;
         var x = new URL(u, window.location.href);
+        var host = x.hostname.toLowerCase();
+        var pathname = x.pathname || '';
+        if (basePath && pathname.indexOf(basePath + '/') === 0) {
+          pathname = pathname.slice(basePath.length);
+        }
+        if (
+          (host === 'ab.chatgpt.com' || x.origin === localOrigin || x.origin === window.location.origin) &&
+          pathname === '/v1/initialize'
+        ) {
+          return localOrigin + '/v1/initialize' + x.search;
+        }
+        if (
+          host === 'ab.chatgpt.com' ||
+          host === 'bzr.openai.com' ||
+          host === 'statsigapi.net' || host.endsWith('.statsigapi.net') ||
+          host === 'featuregates.org' || host.endsWith('.featuregates.org') ||
+          host === 'prodregistryv2.org' || host.endsWith('.prodregistryv2.org') ||
+          host === 'browser-intake-datadoghq.com' || host.endsWith('.browser-intake-datadoghq.com') ||
+          ((x.origin === localOrigin || x.origin === window.location.origin) && (
+            pathname === '/ces' || pathname.indexOf('/ces/') === 0 ||
+            pathname === '/v1/sdk_exception'
+          ))
+        ) {
+          return localOrigin + '/ces/noop';
+        }
         if (x.hostname === 'chatgpt.com' || x.hostname.endsWith('.chatgpt.com') || x.hostname === 'chat.openai.com') {
           x.protocol = window.location.protocol;
           x.host = window.location.host;

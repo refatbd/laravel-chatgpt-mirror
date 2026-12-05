@@ -2,6 +2,24 @@
 
 All notable changes to `refatbd/laravel-chatgpt-mirror` will be documented in this file.
 
+## [2.2.7] - 2026-12-05
+
+### Added
+- **Expanded Interactive Help & Configuration Portal (`/mirror/help`):**
+  - Added dedicated sections for request/proxy architecture (`#architecture`), Native Mirror API endpoints & binary codecs (`#native-api-codecs`), and `Mirror` SaaS integration hooks + `Mirror::chat()` examples (`#saas-hooks`).
+  - Added beginner-friendly step-by-step setup walkthroughs (`#setup-steps`) covering both `chatgpt.com/api/auth/session` (`token.txt`) and `Cookie-Editor` JSON export -> `/mirror/admin` or Artisan CLI import.
+  - Added complete documentation for missing `config/mirror.php` / `.env` options (`MIRROR_ENABLED`, `MIRROR_*_ENABLED`, `MIRROR_ALLOWED_HOSTS`, `MIRROR_BROWSER_PROXY_CDN_ASSETS`, `MIRROR_ASSET_SECRET`, `MIRROR_USER_AGENT`, timeout, pool, cache, Redis, prefix, and logging keys).
+- **Test Coverage:** Added feature and unit tests for `/mirror/help` TOC anchor resolution and section coverage (`HelpPageTest`), browser telemetry interception (`BrowserPatchManagerTest`), 0-byte `public/favicon.ico` cleanup (`ArtisanCommandsTest`), and `/cdn/v2/*` + `/favicon.ico` pre-DB fast-path caching (`V22SaaSHooksTest`).
+
+### Fixed
+- **Help Sidebar Navigation (`/mirror/help`):** Fixed broken left sidebar TOC anchor links (`#where-is-what`, `#features`, `#setup-steps`, `#settings-reference`, `#runtime-vs-env`, `#deployment`, `#sdk-examples`, `#artisan-cli`, `#troubleshooting`) by adding matching `id` attributes on all sections, `scroll-margin-top: 78px` for the sticky navbar, responsive `.table-wrap` scroll wrappers, inline heading/badge alignment (`.section-card h2`, `.feature-box h3`), and JavaScript `IntersectionObserver` / `hashchange` active-link highlighting (including automatic search filter reset on hidden TOC clicks).
+- **Pre-DB Asset Caching & Browser Telemetry Noise:**
+  - Extended pre-DB static asset fast-path caching in `BrowserProxyController` across standalone `/cdn/*`, `/cdn/v2/*`, and `/favicon.ico` routes with shared helpers (`buildStaticAssetCacheKey()`, `serveCachedStaticAsset()`), `Vary: Host`, and guards against caching empty or HTML error responses.
+  - Short-circuited client telemetry noise (`/ces/*` and `/v1/sdk_exception` -> `204`, `/v1/initialize` -> `200 {"has_updates": false}`) across `routes/api.php`, `BrowserProxyController`, and `BrowserPatchManager` (covering `bzr.openai.com`, `statsigapi.net`, `featuregates.org`, `prodregistryv2.org`, `browser-intake-datadoghq.com`, and `ab.chatgpt.com`), and returned `426` on unsupported HTTP `Upgrade: websocket` endpoints.
+  - Updated `php artisan mirror:install` (`InstallCommand`) to clean up Laravel's 0-byte `public/favicon.ico` stub automatically while preserving non-empty custom icons.
+- **Artisan Help Docs Command Fix:** Corrected `mirror:token:import-token` references to the real signature `php artisan mirror:import-token`.
+- **Repeated Test Determinism:** Cleared `storage_path('framework/mirror-assets')` in `V22SaaSHooksTest` so repeated PHPUnit runs do not collide with cached `/favicon.ico` disk artifacts.
+
 ## [2.2.6] - 2026-11-25
 
 ### Fixed

@@ -127,4 +127,45 @@ class HelpPageTest extends TestCase
         $openapi->assertOk()
             ->assertJsonPath('externalDocs.url', 'https://edge.example.org/tenant-a/guide/manual');
     }
+
+    public function test_help_sidebar_anchors_and_detailed_sections_resolve(): void
+    {
+        $response = $this->get('/mirror/help');
+        $response->assertOk();
+
+        $html = (string) $response->getContent();
+
+        $this->assertSame(
+            1,
+            preg_match('/<aside\s+class="toc"[^>]*>(.*?)<\/aside>/s', $html, $tocMatch),
+            'Help page must render the left sidebar TOC container.'
+        );
+
+        $this->assertGreaterThanOrEqual(
+            10,
+            preg_match_all('/href="#([a-z0-9-]+)"/i', $tocMatch[1], $anchorMatches),
+            'Left sidebar TOC should contain section anchor links.'
+        );
+
+        foreach ($anchorMatches[1] as $slug) {
+            $this->assertSame(
+                1,
+                preg_match('/\bid="' . preg_quote($slug, '/') . '"/', $html),
+                "Sidebar TOC anchor #{$slug} must resolve to a matching element id in the help HTML."
+            );
+        }
+
+        $response
+            ->assertSee('scroll-margin-top', false)
+            ->assertSee('php artisan mirror:import-token', false)
+            ->assertDontSee('mirror:token:import-token', false)
+            ->assertSee('Cookie-Editor', false)
+            ->assertSee('/api/auth/session', false)
+            ->assertSee('MIRROR_ALLOWED_HOSTS', false)
+            ->assertSee('native-api-codecs', false)
+            ->assertSee('saas-hooks', false)
+            ->assertSee('Mirror::chat(', false)
+            ->assertSee('authorizeAdminUsing', false)
+            ->assertSee('resolveWebContextUsing', false);
+    }
 }

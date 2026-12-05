@@ -66,8 +66,21 @@ class BrowserProxyController extends Controller
             abort(404);
         }
 
-        if (str_starts_with($request->path(), 'ces/noop')) {
-            return response('', 204);
+        $normalizedReqPath = '/' . ltrim($request->path(), '/');
+        if (
+            preg_match('#(?:^|/)ces(?:/|$)#', $normalizedReqPath) === 1
+            || $normalizedReqPath === '/v1/sdk_exception'
+        ) {
+            return response('', 204, ['Cache-Control' => 'no-store', 'Alt-Svc' => 'clear']);
+        }
+        if ($normalizedReqPath === '/v1/initialize') {
+            return response()->json(['has_updates' => false], 200, ['Cache-Control' => 'no-store', 'Alt-Svc' => 'clear']);
+        }
+        if (strtolower((string) $request->header('Upgrade', '')) === 'websocket') {
+            return response('WebSocket upgrade is not supported on this HTTP endpoint.', 426, [
+                'Cache-Control' => 'no-store',
+                'Connection' => 'close',
+            ]);
         }
 
         $targetPath = '/' . ltrim($path, '/');
@@ -100,23 +113,27 @@ class BrowserProxyController extends Controller
             $query = implode('&', array_filter(explode('&', $query), static fn (string $param): bool => !str_starts_with($param, '__codex_import_retry=')));
         }
 
-        // Fast-path for cached public /cdn/* static assets BEFORE auth/token-pool/session DB queries.
-        if ($isCdnRoute && $isStaticGetOrHead && !str_starts_with($rawRequestPath, '/cdn/v2/')) {
-            $fastTargetPath = str_starts_with($targetPath, '/cdn/') ? substr($targetPath, 4) : $targetPath;
+        // Fast-path for cached standalone /cdn/*, /cdn/v2/*, and /favicon.ico assets BEFORE auth/token-pool/session DB queries.
+        if (($isCdnRoute || $rawRequestPath === '/favicon.ico')
+            && $isStaticGetOrHead
+            && Mirror::resolveWebContextResolver() === null
+        ) {
+            $fastBaseOverride = $isCdnRoute ? 'https://cdn.oaistatic.com' : null;
+            $fastTargetPath = ($isCdnRoute && str_starts_with($targetPath, '/cdn/'))
+                ? substr($targetPath, 4)
+                : $targetPath;
             $fastFullPath = $fastTargetPath . ($query ? '?' . $query : '');
-            $fastCacheKey = md5($localOrigin . '||' . $fastFullPath);
-            $fastCacheDir = storage_path('framework/mirror-assets');
-            $fastCacheFile = $fastCacheDir . '/' . $fastCacheKey;
-            $fastMetaFile = $fastCacheDir . '/' . $fastCacheKey . '.meta.json';
+            $fastCacheKey = $this->buildStaticAssetCacheKey($localOrigin, '', $fastBaseOverride, $fastFullPath);
 
-            if (is_file($fastCacheFile) && is_file($fastMetaFile)) {
-                $meta = json_decode((string) file_get_contents($fastMetaFile), true) ?: [];
-                $ct = (string) ($meta['content_type'] ?? $this->guessMimeType($fastTargetPath));
-                return response($request->isMethod('head') ? '' : (string) file_get_contents($fastCacheFile), 200, [
-                    'Content-Type' => $ct,
-                    'Cache-Control' => $this->staticCacheControl($fastTargetPath, $ct, true),
-                    'Alt-Svc' => 'clear',
-                ]);
+            $cachedResponse = $this->serveCachedStaticAsset(
+                $request,
+                $fastCacheKey,
+                $fastTargetPath,
+                $isCdnRoute,
+                $assetsInRedis
+            );
+            if ($cachedResponse instanceof Response) {
+                return $cachedResponse;
             }
         }
 
@@ -150,37 +167,20 @@ class BrowserProxyController extends Controller
             $assetsMaxBytes = max(1024, (int) config('mirror.cache.assets_redis_max_bytes', 262144));
 
             if ($isStaticGetOrHead) {
-                $assetVariant = config('mirror.browser.proxy_cdn_assets', false) ? 'proxy' : 'direct';
-                $cacheKey = md5('v2|' . $assetVariant . '|' . $localOrigin . '|' . $basePath . '|' . ($baseOverride ?: '') . $fullPath);
-                $redisKey = 'asset:' . $cacheKey;
-
+                $cacheKey = $this->buildStaticAssetCacheKey($localOrigin, $basePath, $baseOverride, $fullPath);
                 $cacheDir = storage_path('framework/mirror-assets');
                 $cacheFile = $cacheDir . '/' . $cacheKey;
                 $metaFile = $cacheDir . '/' . $cacheKey . '.meta.json';
 
-                if (File::exists($cacheFile) && File::exists($metaFile)) {
-                    $meta = json_decode((string) File::get($metaFile), true) ?: [];
-                    $ct = (string) ($meta['content_type'] ?? $this->guessMimeType($targetPath));
-                    return response($request->isMethod('head') ? '' : File::get($cacheFile), 200, [
-                        'Content-Type' => $ct,
-                        'Cache-Control' => $this->staticCacheControl($targetPath, $ct, $isCdnRoute),
-                        'Alt-Svc' => 'clear',
-                    ]);
-                }
-
-                if ($assetsInRedis) {
-                    $cached = $this->cache->get($redisKey);
-                    if (is_array($cached) && isset($cached['body_b64']) && is_string($cached['body_b64'])) {
-                        $decoded = base64_decode($cached['body_b64'], true);
-                        if (is_string($decoded)) {
-                            $ct = (string) ($cached['content_type'] ?? $this->guessMimeType($targetPath));
-                            return response($request->isMethod('head') ? '' : $decoded, 200, [
-                                'Content-Type' => $ct,
-                                'Cache-Control' => $this->staticCacheControl($targetPath, $ct, $isCdnRoute),
-                                'Alt-Svc' => 'clear',
-                            ]);
-                        }
-                    }
+                $cachedResponse = $this->serveCachedStaticAsset(
+                    $request,
+                    $cacheKey,
+                    $targetPath,
+                    $isCdnRoute,
+                    $assetsInRedis
+                );
+                if ($cachedResponse instanceof Response) {
+                    return $cachedResponse;
                 }
             }
 
@@ -378,16 +378,22 @@ class BrowserProxyController extends Controller
                 $body = $this->rewriter->rewriteText($body, $localOrigin, $contentType, $remoteBase, $basePath);
                 if ($isCdnRoute && $isStaticGetOrHead && $status === 200) {
                     $cleanedHeaders['Cache-Control'] = $this->staticCacheControl($targetPath, $contentType, true);
+                    $cleanedHeaders['Vary'] = 'Host';
                     unset($cleanedHeaders['Set-Cookie'], $cleanedHeaders['set-cookie'], $cleanedHeaders['Pragma'], $cleanedHeaders['pragma'], $cleanedHeaders['Expires'], $cleanedHeaders['expires']);
                 } else {
                     $cleanedHeaders['Cache-Control'] = 'no-store';
                 }
             } elseif ($isCdnRoute && $isStaticGetOrHead && $status === 200) {
                 $cleanedHeaders['Cache-Control'] = $this->staticCacheControl($targetPath, $contentType, true);
+                $cleanedHeaders['Vary'] = 'Host';
+                unset($cleanedHeaders['Set-Cookie'], $cleanedHeaders['set-cookie'], $cleanedHeaders['Pragma'], $cleanedHeaders['pragma'], $cleanedHeaders['Expires'], $cleanedHeaders['expires']);
+            } elseif ($isStaticGetOrHead && $status === 200) {
+                $cleanedHeaders['Cache-Control'] = $this->staticCacheControl($targetPath, $contentType, false);
+                $cleanedHeaders['Vary'] = 'Host';
                 unset($cleanedHeaders['Set-Cookie'], $cleanedHeaders['set-cookie'], $cleanedHeaders['Pragma'], $cleanedHeaders['pragma'], $cleanedHeaders['Expires'], $cleanedHeaders['expires']);
             }
 
-            if ($status === 200 && $request->isMethod('get') && $isStaticAsset && isset($cacheKey, $cacheFile, $metaFile)) {
+            if ($status === 200 && $request->isMethod('get') && $isStaticAsset && $body !== '' && stripos($contentType, 'text/html') === false && isset($cacheKey, $cacheFile, $metaFile)) {
                 if ($assetsInRedis && strlen($body) <= $assetsMaxBytes) {
                     $this->cache->put('asset:' . $cacheKey, [
                         'body_b64' => base64_encode($body),
@@ -452,11 +458,71 @@ class BrowserProxyController extends Controller
         return response($page, 503, $headers + ['Content-Type' => 'text/html; charset=utf-8']);
     }
 
+    protected function buildStaticAssetCacheKey(
+        string $localOrigin,
+        string $basePath,
+        ?string $baseOverride,
+        string $fullPath
+    ): string {
+        $assetVariant = config('mirror.browser.proxy_cdn_assets', false) ? 'proxy' : 'direct';
+
+        return md5('v2|' . $assetVariant . '|' . $localOrigin . '|' . $basePath . '|' . ($baseOverride ?: '') . $fullPath);
+    }
+
+    protected function serveCachedStaticAsset(
+        Request $request,
+        string $cacheKey,
+        string $targetPath,
+        bool $isCdnRoute,
+        bool $assetsInRedis
+    ): ?Response {
+        $cacheDir = storage_path('framework/mirror-assets');
+        $cacheFile = $cacheDir . '/' . $cacheKey;
+        $metaFile = $cacheDir . '/' . $cacheKey . '.meta.json';
+
+        if (is_file($cacheFile) && is_file($metaFile)) {
+            $meta = json_decode((string) @file_get_contents($metaFile), true) ?: [];
+            $ct = (string) ($meta['content_type'] ?? $this->guessMimeType($targetPath));
+
+            return response($request->isMethod('head') ? '' : (string) @file_get_contents($cacheFile), 200, [
+                'Content-Type' => $ct,
+                'Cache-Control' => $this->staticCacheControl($targetPath, $ct, $isCdnRoute),
+                'Vary' => 'Host',
+                'Alt-Svc' => 'clear',
+            ]);
+        }
+
+        if ($assetsInRedis) {
+            $cached = $this->cache->get('asset:' . $cacheKey);
+            if (is_array($cached) && isset($cached['body_b64']) && is_string($cached['body_b64'])) {
+                $decoded = base64_decode($cached['body_b64'], true);
+                if (is_string($decoded)) {
+                    $ct = (string) ($cached['content_type'] ?? $this->guessMimeType($targetPath));
+
+                    return response($request->isMethod('head') ? '' : $decoded, 200, [
+                        'Content-Type' => $ct,
+                        'Cache-Control' => $this->staticCacheControl($targetPath, $ct, $isCdnRoute),
+                        'Vary' => 'Host',
+                        'Alt-Svc' => 'clear',
+                    ]);
+                }
+            }
+        }
+
+        return null;
+    }
+
     protected function staticCacheControl(string $targetPath, string $contentType, bool $isCdnRoute): string
     {
         if (preg_match('#\.(?:m?js|css|json)$#iD', $targetPath) === 1
             || preg_match('#javascript|ecmascript|text/css|application/(?:[a-z0-9.+-]+\+)?json#i', $contentType) === 1
         ) {
+            if ($isCdnRoute
+                && preg_match('#(?:^|[/.:-])[a-f0-9]{8,64}\.(?:m?js|css)$#iD', $targetPath) === 1
+            ) {
+                return 'public, max-age=21600, immutable';
+            }
+
             return 'no-store';
         }
 

@@ -72,4 +72,16 @@ class BrowserPatchManagerTest extends TestCase
         $this->assertStringContainsString('window.Worker', $patched);
         $this->assertStringContainsString('__mirrorProxyPatch', $patched);
     }
+
+    public function test_it_routes_statsig_datadog_and_bazaar_telemetry_to_local_noop_or_init(): void
+    {
+        $manager = new BrowserPatchManager();
+        $patched = $manager->patchHtml('<head></head><body></body>', 'http://127.0.0.1:8001');
+
+        $this->assertStringContainsString('bzr.openai.com', $patched);
+        $this->assertStringContainsString('statsigapi.net', $patched);
+        $this->assertStringContainsString('/v1/sdk_exception', $patched);
+        $this->assertStringContainsString('/v1/initialize', $patched);
+        $this->assertStringContainsString('/ces/noop', $patched);
+    }
 }
