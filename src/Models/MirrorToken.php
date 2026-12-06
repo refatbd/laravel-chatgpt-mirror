@@ -107,7 +107,10 @@ class MirrorToken extends Model
         }
 
         $json = is_string($value) ? $value : json_encode($value);
-        $this->attributes['meta'] = Crypt::encryptString((string) $json);
+        // Wrap ciphertext in a JSON object so MariaDB/MySQL `json` columns with json_valid() constraints accept it.
+        $this->attributes['meta'] = json_encode([
+            'enc' => Crypt::encryptString((string) $json),
+        ], JSON_UNESCAPED_SLASHES);
     }
 
     /**
@@ -119,12 +122,25 @@ class MirrorToken extends Model
             return [];
         }
 
+        $decodedOuter = json_decode($value, true);
+        if (is_array($decodedOuter)) {
+            if (isset($decodedOuter['enc']) && is_string($decodedOuter['enc'])) {
+                try {
+                    $inner = json_decode(Crypt::decryptString($decodedOuter['enc']), true);
+                    return is_array($inner) ? $inner : [];
+                } catch (\Throwable) {
+                    return [];
+                }
+            }
+
+            return $decodedOuter;
+        }
+
         try {
             $decoded = json_decode(Crypt::decryptString($value), true);
             return is_array($decoded) ? $decoded : [];
         } catch (\Throwable) {
-            $decoded = json_decode($value, true);
-            return is_array($decoded) ? $decoded : [];
+            return [];
         }
     }
 

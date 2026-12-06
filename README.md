@@ -30,7 +30,7 @@ Developed by [Mostafizur Rahman Refat](https://github.com/refatbd).
 * **Drop-In OpenAI Compatibility:** Supports standard OpenAI Python/Node/PHP SDKs with SSE token streaming, hidden reasoning suppression, tool calling (`tools` + `role: tool` follow-ups), auto-inferred conversation continuation, user-prompt auto-rebase, and signed 7-day media download links.
 * **Smart Token Extraction (`token.txt` & Cookies):** Paste an entire `chatgpt.com/api/auth/session` JSON dump, browser cookies JSON, Netscape `cookies.txt`, cURL snippet, HTTP `Cookie:` header, or raw token — extra metadata (`email`, `account_id`, `plan_type`, `accessToken`) is extracted automatically.
 * **High-Concurrency Multi-Account Pool:** `least_busy`, `round_robin`, and `random` token balancing with atomic SQL slot claims, distributed Redis refresh locks, and automatic HTTP `429` cooldown circuit-breaking.
-* **AES-256 Encrypted Storage:** `session_token`, `access_token`, and sensitive token metadata are encrypted at rest via Laravel `Crypt`, while DB tables work cleanly on **MySQL 8+**, **MariaDB**, **PostgreSQL**, and **SQLite**.
+* **AES-256 Encrypted Storage:** `session_token`, `access_token`, and sensitive token metadata (`meta`, stored in a `json_valid()`-safe `{"enc":"..."}` JSON envelope) are encrypted at rest via Laravel `Crypt`, while DB tables work cleanly on **MySQL 8+**, **MariaDB**, **PostgreSQL**, and **SQLite**.
 * **Dynamic Configuration Without Hardcoding:** Switch Redis modes (`auto`, `enabled`, `disabled`), web server platform (`apache`, `webuzo`, `nginx`, `litespeed`, `openlitespeed`, `caddy`, `frankenphp`, `octane`), HTTPS proxy trust, CORS origins, SSE idle timeouts, and optional rate limits live via `/mirror/admin` or `PUT /api/settings/runtime`.
 
 ---

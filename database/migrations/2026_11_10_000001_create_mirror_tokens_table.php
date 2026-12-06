@@ -30,7 +30,7 @@ return new class extends Migration
                 $table->timestamp('cooldown_until')->nullable()->index();
                 $table->timestamp('last_used_at')->nullable();
                 $table->timestamp('last_refreshed_at')->nullable();
-                $table->json('meta')->nullable();
+                $table->longText('meta')->nullable();
                 $table->timestamps();
             });
         }

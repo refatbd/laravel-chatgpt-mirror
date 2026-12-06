@@ -2,6 +2,14 @@
 
 All notable changes to `refatbd/laravel-chatgpt-mirror` will be documented in this file.
 
+## [2.2.9] - 2026-12-06
+
+### Fixed
+- **MariaDB `mirror_tokens.meta` JSON Constraint Compatibility (`4025 CONSTRAINT failed` / `502`):**
+  - Updated `MirrorToken::setMetaAttribute()` to wrap AES-256 encrypted `meta` payloads inside a valid JSON object (`{"enc":"..."}`) so existing MariaDB/MySQL `json` columns with `CHECK (json_valid(meta))` constraints accept encrypted metadata without throwing `SQLSTATE[23000]`.
+  - Updated `MirrorToken::getMetaAttribute()` to remain backwards-compatible with both JSON-wrapped `{"enc":"..."}` values, legacy raw `Crypt::encryptString()` strings, and plain JSON arrays.
+  - Updated `2026_11_10_000001_create_mirror_tokens_table.php` to use `longText('meta')->nullable()` for fresh installations.
+
 ## [2.2.7] - 2026-12-05
 
 ### Added
