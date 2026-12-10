@@ -604,6 +604,10 @@ class V22SaaSHooksTest extends TestCase
         ));
         Mirror::resolveWebContextUsing(fn () => ['skip_token_pool' => true]);
 
+        $this->get('/backend-api/dictation/stream', ['Upgrade' => 'websocket', 'Connection' => 'Upgrade'])
+            ->assertStatus(426);
+        $this->assertCount(0, $history);
+
         $audio = "RIFF\x00\x01synthetic-audio";
         $this->post('/backend-api/transcribe', [
             'file' => UploadedFile::fake()->createWithContent('dictation.wav', $audio)->mimeType('audio/wav'),

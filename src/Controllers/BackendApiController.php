@@ -162,6 +162,14 @@ class BackendApiController extends Controller
             abort(404);
         }
 
+        if ($targetPath === '/backend-api/dictation/stream'
+            && strcasecmp((string) $request->header('Upgrade'), 'websocket') === 0) {
+            return response('Dictation audio is accepted by the transcription endpoint.', 426, [
+                'Cache-Control' => 'no-store',
+                'Connection' => 'close',
+            ]);
+        }
+
         $ctx = $this->resolveWebProxyContext($request);
         if ($ctx['short_circuit'] instanceof Response) {
             return $ctx['short_circuit'];

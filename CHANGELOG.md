@@ -2,6 +2,21 @@
 
 All notable changes to `refatbd/laravel-chatgpt-mirror` will be documented in this file.
 
+## [2.3.0] - 2026-12-10
+
+### Added
+
+- Added an Apache virtual-host include for ChatGPT's ticketed user WebSocket with TLS certificate verification. Live Voice on Apache runs without Caddy or Python.
+- Documented cPanel Apache setup, including the virtual-host change that the hosting provider must apply.
+
+### Fixed
+
+- Returned an immediate response on unsupported dictation socket upgrades so the web client can fall back to the HTTP transcription upload.
+
+### Verified
+
+- Tested chat, virtual-microphone dictation, and WebRTC audio in both directions on local Apache.
+
 ## [2.2.10] - 2026-12-10
 
 ### Added

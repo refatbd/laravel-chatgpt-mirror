@@ -224,13 +224,39 @@ php artisan mirror:server caddy --vhost --domain=api.example.com --root=/var/www
 php artisan mirror:health
 ```
 
-### Live Voice and dictation
+### cPanel Apache setup with PHP, without Caddy or Python
 
-Dictation sends a recording and returns editable text. Live Voice uses WebRTC for two-way audio. Use a dedicated, access-controlled Mirror hostname over HTTPS and mount the browser proxy at `/`. For local testing, a loopback URL and a virtual microphone can verify both audio directions.
+Use a dedicated, access-controlled HTTPS hostname. Point the cPanel document root
+at Laravel's `public` directory, set `APP_URL` to that hostname, and mount the
+Mirror browser proxy at `/`.
 
-With Caddy, enable `import mirror_chatgpt_websocket` in the generated site block to relay the ticketed user WebSocket to `ws.chatgpt.com`. Keep the browser's WebRTC path to OpenAI available. OpenAI lists UDP port 3478 for ChatGPT Voice, with TCP 443 as a fallback. [OpenAI network requirements](https://help.openai.com/en/articles/9247338-network-recommendations-for-chatgpt-errors-on-web-and-apps)
+```bash
+php artisan mirror:install --server=apache
+php artisan vendor:publish --tag=mirror-apache
+```
 
-For a deployment smoke test, dictate a short phrase and check that it appears in the composer. Then start Live Voice, ask ChatGPT to repeat the phrase, and verify both the spoken reply and its transcript. ChatGPT applies the account's Live Voice usage limits. If upstream ends a call with `cap_reached`, repeat the voice test when that account has available usage. [ChatGPT Voice usage limits](https://help.openai.com/en/articles/20001274-chatgpt-voice)
+Import the ChatGPT account in `/mirror/admin`. For Live Voice, give the hosting
+provider the published `deploy/mirror/apache/chatgpt-websocket.conf`. The
+provider defines `CHATGPT_MIRROR_CA_BUNDLE` with the server's trusted CA file,
+includes the configuration inside the site's HTTPS Apache virtual host before
+any general proxy rules, and reloads Apache. The include uses `mod_rewrite`,
+`mod_headers`, `mod_ssl`, `mod_proxy`, `mod_proxy_http`, and
+`mod_proxy_wstunnel` to relay the ticketed socket to `ws.chatgpt.com` over
+verified TLS. Live Voice needs virtual-host access. Chat and HTTP dictation use
+the regular Laravel entry point. [Apache WebSocket include](resources/deploy/apache/chatgpt-websocket.conf)
+
+Use a short dictated phrase to confirm that text appears in the composer.
+Dictation falls back to the HTTP transcription upload at
+`/backend-api/transcribe` when the dictation socket is unavailable. Then start
+Live Voice and verify the microphone input and incoming audio. The browser
+needs a WebRTC path to OpenAI. OpenAI lists UDP port 3478 with TCP 443 as a
+fallback. If the session ends with `cap_reached`, repeat the test when the
+account has available voice usage. [OpenAI network requirements](https://help.openai.com/en/articles/9247338-network-recommendations-for-chatgpt-errors-on-web-and-apps) · [ChatGPT Voice usage limits](https://help.openai.com/en/articles/20001274-chatgpt-voice)
+
+The Apache/PHP setup was verified locally with a virtual microphone. Dictation
+returned editable text and WebRTC carried audio in both directions. For Caddy
+deployments, the equivalent user-socket route is `import mirror_chatgpt_websocket`
+in the generated site block.
 
 Use Laravel's `/up` route for application liveness and `/api/health` to check Mirror database and token-pool readiness.
 
