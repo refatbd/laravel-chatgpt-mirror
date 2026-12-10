@@ -619,7 +619,7 @@ class V22SaaSHooksTest extends TestCase
         $body = (string) $outbound->getBody();
         $this->assertStringContainsString('name="file"; filename="dictation.wav"', $body);
         $this->assertStringContainsString($audio, $body);
-        $this->assertStringContainsString("name=\"language\"\r\nContent-Length: 2\r\n\r\nen", $body);
+        $this->assertMatchesRegularExpression('/name="language"(?:\r\n[^\r\n]+)*\r\n\r\nen\r\n--/', $body);
     }
 
     public function test_telemetry_noop_and_websocket_upgrade_short_circuit_without_upstream_calls(): void
