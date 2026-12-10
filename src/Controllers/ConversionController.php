@@ -175,8 +175,8 @@ class ConversionController extends Controller
         [$rawIn] = $this->ioFlags($request);
         try {
             $gif = $rawIn ? $request->getContent() : $this->decodeB64((string) $request->input('dataBase64', ''));
-            $clusterMap = (string) (($rawIn ? $request->query('clusterMap') : $request->input('clusterMap')) ?: '0123456789abcdef');
-            $decoded = $this->codecs->gptgif->gunzipOutput($this->codecs->gptgif->decode($gif, $clusterMap));
+            $clusterMap = (string) ($rawIn ? $request->query('clusterMap') : $request->input('clusterMap'));
+            $decoded = $this->codecs->gptgif->gunzipOutput($this->codecs->gptgif->decode($gif, $clusterMap ?: null));
 
             return response()->json([
                 'bytes' => strlen($decoded),

@@ -92,15 +92,25 @@ class GptGifCodec
         return implode("\n", $lines);
     }
 
-    public function decode(string $gifBytes, string $clusterMap = '0123456789abcdef'): string
+    public function decode(string $gifBytes, ?string $clusterMap = null): string
     {
         $image = $this->gif->readGif($gifBytes);
         $tiles = $this->extractGlyphTiles($image);
-        ['labels' => $labels] = $this->clusterGlyphTiles($tiles, strlen($clusterMap));
 
-        $hex = '';
-        foreach ($labels as $label) {
-            $hex .= $clusterMap[$label] ?? '0';
+        $hex = null;
+        if ($clusterMap === null && $image['width'] === self::WIDTH && $image['height'] === self::HEIGHT
+            && $image['globalColorTable'] === $this->buildPalette()) {
+            $hex = $this->decodeNativeTiles($tiles);
+        }
+
+        if ($hex === null) {
+            $clusterMap ??= '0123456789abcdef';
+            ['labels' => $labels] = $this->clusterGlyphTiles($tiles, strlen($clusterMap));
+
+            $hex = '';
+            foreach ($labels as $label) {
+                $hex .= $clusterMap[$label] ?? '0';
+            }
         }
         if (strlen($hex) % 2 !== 0) {
             $hex = substr($hex, 0, -1);
@@ -108,6 +118,34 @@ class GptGifCodec
 
         $raw = $hex === '' ? '' : (string) hex2bin($hex);
         return (string) gzencode($raw, 9);
+    }
+
+    /** @param array<int, int> $tiles */
+    private function decodeNativeTiles(array $tiles): ?string
+    {
+        // Native glyphs encode their hex digit directly, regardless of cluster encounter order.
+        $digitsByMask = [];
+        foreach (self::FONT as $digit => $rows) {
+            $mask = 0;
+            foreach ($rows as $y => $row) {
+                for ($x = 0; $x < self::GLYPH_W; $x++) {
+                    if ($row & (1 << (self::GLYPH_W - 1 - $x))) {
+                        $mask |= 1 << ($y * self::GLYPH_W + $x);
+                    }
+                }
+            }
+            $digitsByMask[$mask] = dechex($digit);
+        }
+
+        $hex = '';
+        foreach ($tiles as $mask) {
+            if (!isset($digitsByMask[$mask])) {
+                return null;
+            }
+            $hex .= $digitsByMask[$mask];
+        }
+
+        return $hex;
     }
 
     public function gunzipOutput(string $compressed): string

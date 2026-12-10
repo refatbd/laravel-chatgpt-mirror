@@ -2,6 +2,23 @@
 
 All notable changes to `refatbd/laravel-chatgpt-mirror` will be documented in this file.
 
+## [2.2.10] - 2026-12-10
+
+### Added
+
+- Added an opt-in Caddy relay for ChatGPT's ticketed user WebSocket. The relay forwards matching upgrades to `ws.chatgpt.com` and strips local cookies and authorization headers.
+
+### Fixed
+
+- Preserved dictation uploads and Live Voice setup requests when PHP parses incoming multipart bodies before Laravel receives them.
+- Restored the final CRLF on parsed WebRTC offers so upstream accepts the Live Voice handshake.
+- Let Laravel's explicit routes, including `/up`, take precedence over the browser proxy catch-all.
+- Fixed default `gptgif` decoding for native artifacts by mapping glyphs directly to their hexadecimal values. Explicit cluster maps still work.
+
+### Verified
+
+- Tested browser dictation and two-way Live Voice locally. A virtual microphone sent a test phrase, and ChatGPT returned audio with the expected transcript.
+
 ## [2.2.9] - 2026-12-06
 
 ### Fixed

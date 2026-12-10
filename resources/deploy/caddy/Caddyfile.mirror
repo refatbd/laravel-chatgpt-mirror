@@ -2,6 +2,23 @@
 # Laravel ChatGPT Mirror — Caddy / FrankenPHP Snippet
 # ==============================================================================
 
+(mirror_chatgpt_websocket) {
+    @ws_paths {
+        method GET
+        header Upgrade websocket
+        path_regexp ^/p[0-9]+/ws/user/[A-Za-z0-9_-]+$
+    }
+    handle @ws_paths {
+        reverse_proxy https://ws.chatgpt.com {
+            header_up Host ws.chatgpt.com
+            header_up Origin https://chatgpt.com
+            header_up -Cookie
+            header_up -Authorization
+            header_up -Proxy-Authorization
+        }
+    }
+}
+
 YOUR_DOMAIN.COM {
     root * /var/www/YOUR_APP/public
     encode zstd gzip
@@ -14,9 +31,9 @@ YOUR_DOMAIN.COM {
         }
     }
 
-    # Optional WebSocket upgrade proxy (Caddy handles Upgrade/Connection headers automatically):
-    # @ws_paths path /ws/* /backend-api/*/ws*
-    # reverse_proxy @ws_paths 127.0.0.1:8080
+    # Optional WebSocket relay using the upstream-issued connection ticket.
+    # Enable on a dedicated, access-controlled Mirror host with the browser proxy mounted at /.
+    # import mirror_chatgpt_websocket
 
     php_fastcgi 127.0.0.1:9000
     file_server

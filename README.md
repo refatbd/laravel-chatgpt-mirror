@@ -224,6 +224,16 @@ php artisan mirror:server caddy --vhost --domain=api.example.com --root=/var/www
 php artisan mirror:health
 ```
 
+### Live Voice and dictation
+
+Dictation sends a recording and returns editable text. Live Voice uses WebRTC for two-way audio. Use a dedicated, access-controlled Mirror hostname over HTTPS and mount the browser proxy at `/`. For local testing, a loopback URL and a virtual microphone can verify both audio directions.
+
+With Caddy, enable `import mirror_chatgpt_websocket` in the generated site block to relay the ticketed user WebSocket to `ws.chatgpt.com`. Keep the browser's WebRTC path to OpenAI available. OpenAI lists UDP port 3478 for ChatGPT Voice, with TCP 443 as a fallback. [OpenAI network requirements](https://help.openai.com/en/articles/9247338-network-recommendations-for-chatgpt-errors-on-web-and-apps)
+
+For a deployment smoke test, dictate a short phrase and check that it appears in the composer. Then start Live Voice, ask ChatGPT to repeat the phrase, and verify both the spoken reply and its transcript. ChatGPT applies the account's Live Voice usage limits. If upstream ends a call with `cap_reached`, repeat the voice test when that account has available usage. [ChatGPT Voice usage limits](https://help.openai.com/en/articles/20001274-chatgpt-voice)
+
+Use Laravel's `/up` route for application liveness and `/api/health` to check Mirror database and token-pool readiness.
+
 ---
 
 ## Managing ChatGPT Accounts (`token.txt`)

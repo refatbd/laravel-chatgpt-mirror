@@ -139,7 +139,8 @@ $registerWebRoutes = static function () use (
 
                 // Catch-All scoped strictly under browser_prefix (never hijacks host SaaS routes when prefixed!)
                 Route::any('/{path}', [BrowserProxyController::class, 'proxy'])
-                    ->where('path', $browserPrefix === '' ? $catchAllPattern : '.+');
+                    ->where('path', $browserPrefix === '' ? $catchAllPattern : '.+')
+                    ->fallback();
             });
         });
     }

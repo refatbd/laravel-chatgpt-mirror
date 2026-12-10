@@ -11,6 +11,7 @@ use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response as Psr7Response;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Refatbd\LaravelChatGptMirror\Controllers\BackendApiController;
 use Refatbd\LaravelChatGptMirror\Controllers\BrowserProxyController;
 use Refatbd\LaravelChatGptMirror\Mirror;
@@ -26,6 +27,13 @@ use Symfony\Component\HttpFoundation\Response;
 
 class V22SaaSHooksTest extends TestCase
 {
+    public function test_host_health_route_takes_precedence_over_browser_catch_all(): void
+    {
+        $this->app['router']->get('/up', static fn () => response('host is up'));
+
+        $this->get('/up')->assertOk()->assertContent('host is up');
+    }
+
     public function test_fingerprinted_cdn_script_is_fetched_once_and_rewritten_per_host(): void
     {
         $history = [];
@@ -581,6 +589,39 @@ class V22SaaSHooksTest extends TestCase
         }
     }
 
+    public function test_backend_proxy_forwards_parsed_dictation_audio_and_form_fields(): void
+    {
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new Psr7Response(200, ['Content-Type' => 'application/json'], '{"text":"blue river seven"}'),
+        ]));
+        $stack->push(Middleware::history($history));
+        $this->app->instance(BackendApiController::class, new BackendApiController(
+            app(TokenPoolManager::class),
+            app(ChatGptClient::class),
+            app(BrowserPatchManager::class),
+            new Client(['handler' => $stack, 'base_uri' => 'https://chatgpt.com']),
+        ));
+        Mirror::resolveWebContextUsing(fn () => ['skip_token_pool' => true]);
+
+        $audio = "RIFF\x00\x01synthetic-audio";
+        $this->post('/backend-api/transcribe', [
+            'file' => UploadedFile::fake()->createWithContent('dictation.wav', $audio)->mimeType('audio/wav'),
+            'language' => 'en',
+        ], ['Content-Type' => 'multipart/form-data; boundary=consumed-by-php'])
+            ->assertOk()
+            ->assertJsonPath('text', 'blue river seven');
+
+        $outbound = $history[0]['request'];
+        $contentType = $outbound->getHeaderLine('Content-Type');
+        $this->assertStringStartsWith('multipart/form-data; boundary=', $contentType);
+        $this->assertStringNotContainsString('consumed-by-php', $contentType);
+        $body = (string) $outbound->getBody();
+        $this->assertStringContainsString('name="file"; filename="dictation.wav"', $body);
+        $this->assertStringContainsString($audio, $body);
+        $this->assertStringContainsString("name=\"language\"\r\nContent-Length: 2\r\n\r\nen", $body);
+    }
+
     public function test_telemetry_noop_and_websocket_upgrade_short_circuit_without_upstream_calls(): void
     {
         $history = [];
@@ -607,6 +648,36 @@ class V22SaaSHooksTest extends TestCase
         $wsRes->assertStatus(426);
 
         $this->assertCount(0, $history);
+    }
+
+    public function test_browser_proxy_preserves_the_multipart_webrtc_offer_terminator(): void
+    {
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new Psr7Response(200, ['Content-Type' => 'application/sdp'], "v=0\r\ns=answer\r\n"),
+        ]));
+        $stack->push(Middleware::history($history));
+        $this->app->instance(BrowserProxyController::class, new BrowserProxyController(
+            app(BrowserPatchManager::class),
+            app(UrlRewriter::class),
+            app(TokenPoolManager::class),
+            app(SecurityService::class),
+            app(MirrorCache::class),
+            new Client(['handler' => $stack, 'base_uri' => 'https://chatgpt.com']),
+        ));
+        Mirror::resolveWebContextUsing(fn () => ['skip_token_pool' => true]);
+
+        $offer = "v=0\r\ns=offer\r\n";
+        $this->post('/realtime/wm', [
+            'sdp' => rtrim($offer, "\r\n"),
+            'session' => '{"type":"realtime"}',
+        ], ['Content-Type' => 'multipart/form-data; boundary=consumed-by-php'])
+            ->assertOk()
+            ->assertContent("v=0\r\ns=answer\r\n");
+
+        $body = (string) $history[0]['request']->getBody();
+        $this->assertStringContainsString($offer . "\r\n--", $body);
+        $this->assertStringContainsString('{"type":"realtime"}', $body);
     }
 
     public function test_configurable_saas_identifiers_override_cookies_headers_and_internal_prefix(): void

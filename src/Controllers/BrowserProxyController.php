@@ -9,6 +9,7 @@ use GuzzleHttp\Psr7\Response as UpstreamResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\File;
+use Refatbd\LaravelChatGptMirror\Controllers\Concerns\ForwardsProxyRequestBody;
 use Refatbd\LaravelChatGptMirror\Controllers\Concerns\ResolvesWebProxyContext;
 use Refatbd\LaravelChatGptMirror\Mirror;
 use Refatbd\LaravelChatGptMirror\Services\BrowserPatchManager;
@@ -25,6 +26,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class BrowserProxyController extends Controller
 {
+    use ForwardsProxyRequestBody;
     use ResolvesWebProxyContext;
 
     protected Client $http;
@@ -286,7 +288,7 @@ class BrowserProxyController extends Controller
                 $options['proxy'] = trim($proxyCfg);
             }
             if ($request->isMethod('post') || $request->isMethod('put') || $request->isMethod('patch')) {
-                $options['body'] = $request->getContent();
+                $options['body'] = $this->proxyRequestBody($request, $options['headers']);
             }
 
             $upstreamUrl = $baseOverride ? (rtrim($baseOverride, '/') . $fullPath) : $fullPath;

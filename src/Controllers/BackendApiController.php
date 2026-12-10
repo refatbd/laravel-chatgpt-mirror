@@ -7,6 +7,7 @@ namespace Refatbd\LaravelChatGptMirror\Controllers;
 use GuzzleHttp\Client;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Refatbd\LaravelChatGptMirror\Controllers\Concerns\ForwardsProxyRequestBody;
 use Refatbd\LaravelChatGptMirror\Controllers\Concerns\ResolvesWebProxyContext;
 use Refatbd\LaravelChatGptMirror\Mirror;
 use Refatbd\LaravelChatGptMirror\Models\MirrorToken;
@@ -24,6 +25,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class BackendApiController extends Controller
 {
+    use ForwardsProxyRequestBody;
     use ResolvesWebProxyContext;
 
     protected Client $http;
@@ -297,7 +299,7 @@ class BackendApiController extends Controller
             }
 
             if ($request->isMethod('post') || $request->isMethod('put') || $request->isMethod('patch')) {
-                $options['body'] = $request->getContent();
+                $options['body'] = $this->proxyRequestBody($request, $options['headers']);
             }
 
             $upstreamStarted = hrtime(true);

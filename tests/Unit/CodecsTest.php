@@ -83,7 +83,17 @@ class CodecsTest extends TestCase
         $recoveredCompressed = $gptgif->decode($artifact, $clusterMap);
         $recovered = $gptgif->gunzipOutput($recoveredCompressed);
         $this->assertSame($payload, $recovered);
+        $this->assertSame($payload, $gptgif->gunzipOutput($gptgif->decode($artifact)));
         $this->assertStringContainsString('Glyph 0:', $gptgif->fontPreview());
+    }
+
+    public function test_gptgif_uses_native_glyph_values_across_frames(): void
+    {
+        $codec = new GptGifCodec(new Gif89aCodec());
+        $bytes = implode('', array_map(chr(...), range(255, 0)));
+        $payload = str_repeat($bytes, 10);
+
+        $this->assertSame($payload, $codec->gunzipOutput($codec->decode($codec->encode([$payload]))));
     }
 
     public function test_gptgif_v4_seed_reproducible_self_calibrating_roundtrip(): void
