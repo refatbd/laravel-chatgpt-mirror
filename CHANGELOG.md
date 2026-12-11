@@ -2,6 +2,14 @@
 
 All notable changes to `refatbd/laravel-chatgpt-mirror` will be documented in this file.
 
+## [2.3.1] - 2026-12-11
+
+### Fixed
+
+- Dynamically aligned `sec-ch-ua`, `sec-ch-ua-mobile`, and `sec-ch-ua-platform` client-hint headers with the configured `User-Agent` (supporting Chrome, Edge, and non-Chromium browsers across Windows, macOS, Linux, Android, and iOS) and normalized `sec-fetch-site: cross-site` to `none` in `BrowserProxyController`.
+- Omitted the `Origin` header on `GET` and `HEAD` browser proxy requests so direct navigation to `/c/{id}` does not trigger upstream Cloudflare `403` challenges.
+- Added automatic `Set-Cookie` merge retry and clean-cookie fallback retry when an upstream non-asset `GET` request returns `HTTP 403`.
+
 ## [2.3.0] - 2026-12-10
 
 ### Added

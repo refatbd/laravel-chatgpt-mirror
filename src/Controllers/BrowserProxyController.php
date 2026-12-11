@@ -213,16 +213,17 @@ class BrowserProxyController extends Controller
                 'User-Agent' => (string) config('mirror.http.user_agent', $request->userAgent() ?: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'),
                 'Accept' => (string) $request->header('Accept', 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'),
                 'Accept-Language' => 'en-US,en;q=0.9',
-                'Origin' => 'https://' . $upstreamHost,
                 'Referer' => $deepReferer,
             ];
+            if (!$request->isMethod('get') && !$request->isMethod('head')) {
+                $headers['Origin'] = 'https://' . $upstreamHost;
+            }
 
-            // Forward browser client-hints matching defcron-mirror
+            // Forward browser client-hints matching defcron-mirror, aligning sec-ch-ua & sec-fetch-site with configured User-Agent
             $forwardPrefixes = ['chatgpt-', 'oai-', 'openai-', 'x-conduit-', 'x-oai-', 'x-openai-'];
             $forwardExact = [
                 'baggage', 'cache-control', 'pragma', 'priority', 'range', 'sentry-trace',
-                'dnt', 'sec-ch-ua', 'sec-ch-ua-mobile', 'sec-ch-ua-platform',
-                'sec-fetch-dest', 'sec-fetch-mode', 'sec-fetch-site', 'sec-fetch-user',
+                'dnt', 'sec-fetch-dest', 'sec-fetch-mode', 'sec-fetch-user',
             ];
             foreach ($request->headers->all() as $rawHeaderName => $headerVals) {
                 $lowerName = strtolower($rawHeaderName);
@@ -237,6 +238,7 @@ class BrowserProxyController extends Controller
                     $headers[$rawHeaderName] = is_array($headerVals) ? implode(', ', $headerVals) : (string) $headerVals;
                 }
             }
+            $this->applyClientHintHeaders($request, $headers);
 
             if ($remoteBase === null && !($isCdnRoute && $isStaticGetOrHead)) {
                 $cookies = [];
@@ -310,6 +312,49 @@ class BrowserProxyController extends Controller
                 ];
             }
             $response ??= $this->http->request($request->method(), $upstreamUrl, $options);
+            if ($response->getStatusCode() === 403 && $request->isMethod('get') && !$isStaticAsset) {
+                $setCookies = $response->getHeader('Set-Cookie');
+                if ($setCookies !== []) {
+                    $cookiePairs = [];
+                    if (!empty($options['headers']['Cookie'])) {
+                        foreach (explode(';', (string) $options['headers']['Cookie']) as $c) {
+                            $c = trim($c);
+                            if ($c !== '' && str_contains($c, '=')) {
+                                [$ck, $cv] = explode('=', $c, 2);
+                                $cookiePairs[trim($ck)] = trim($cv);
+                            }
+                        }
+                    }
+                    foreach ($setCookies as $sc) {
+                        $kv = trim(explode(';', $sc, 2)[0]);
+                        if ($kv !== '' && str_contains($kv, '=')) {
+                            [$ck, $cv] = explode('=', $kv, 2);
+                            $cookiePairs[trim($ck)] = trim($cv);
+                        }
+                    }
+                    if ($cookiePairs !== []) {
+                        $merged = [];
+                        foreach ($cookiePairs as $ck => $cv) {
+                            $merged[] = $ck . '=' . $cv;
+                        }
+                        $options['headers']['Cookie'] = implode('; ', $merged);
+                        $response = $this->http->request($request->method(), $upstreamUrl, $options);
+                    }
+                }
+                if ($response->getStatusCode() === 403 && $remoteBase === null) {
+                    $cleanHeaders = [
+                        'User-Agent' => $headers['User-Agent'],
+                        'Accept' => $headers['Accept'],
+                        'Accept-Language' => $headers['Accept-Language'],
+                    ];
+                    if ($token && $token->session_token) {
+                        $cleanHeaders['Cookie'] = '__Secure-next-auth.session-token=' . $token->session_token;
+                    }
+                    $cleanOptions = $options;
+                    $cleanOptions['headers'] = $cleanHeaders;
+                    $response = $this->http->request($request->method(), $upstreamUrl, $cleanOptions);
+                }
+            }
             $status = $response->getStatusCode();
             $body = (string) $response->getBody();
             if ($miss && $rawAssetFile !== null && $status === 200) {
@@ -560,6 +605,38 @@ class BrowserProxyController extends Controller
         }
 
         return new UpstreamResponse(200, ['Content-Type' => $metadata['type']], $body);
+    }
+
+    private function applyClientHintHeaders(Request $request, array &$headers): void
+    {
+        $ua = (string) ($headers['User-Agent'] ?? '');
+        $platform = match (true) {
+            stripos($ua, 'Android') !== false => '"Android"',
+            stripos($ua, 'iPhone') !== false || stripos($ua, 'iPad') !== false => '"iOS"',
+            stripos($ua, 'Macintosh') !== false || stripos($ua, 'Mac OS X') !== false => '"macOS"',
+            stripos($ua, 'Linux') !== false || stripos($ua, 'X11') !== false => '"Linux"',
+            default => '"Windows"',
+        };
+        $mobile = (stripos($ua, 'Mobile') !== false || stripos($ua, 'Android') !== false || stripos($ua, 'iPhone') !== false)
+            ? '?1'
+            : '?0';
+
+        if (preg_match('/Edg\/(\d+)/i', $ua, $edgeMatch)) {
+            $major = $edgeMatch[1];
+            $headers['sec-ch-ua'] = '"Microsoft Edge";v="' . $major . '", "Chromium";v="' . $major . '", "Not:A-Brand";v="24"';
+            $headers['sec-ch-ua-mobile'] = $mobile;
+            $headers['sec-ch-ua-platform'] = $platform;
+        } elseif (preg_match('/Chrome\/(\d+)/i', $ua, $chromeMatch)) {
+            $major = $chromeMatch[1];
+            $headers['sec-ch-ua'] = '"Chromium";v="' . $major . '", "Not:A-Brand";v="24", "Google Chrome";v="' . $major . '"';
+            $headers['sec-ch-ua-mobile'] = $mobile;
+            $headers['sec-ch-ua-platform'] = $platform;
+        }
+
+        if ($request->headers->has('sec-fetch-site')) {
+            $sfs = strtolower((string) $request->header('sec-fetch-site'));
+            $headers['sec-fetch-site'] = $sfs === 'cross-site' ? 'none' : $sfs;
+        }
     }
 
     protected function isRedisCacheDriver(): bool
