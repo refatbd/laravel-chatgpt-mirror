@@ -158,9 +158,7 @@ class BrowserPatchManager
       if ({$proxyCdnAssets} || /\.(?:m?js|css|json)(?:[?#]|$)/i.test(u)) {
         u = u.replace(/^https:\/\/cdn\.oaistatic\.com\/assets\//i, localOrigin + '/cdn/v2/assets/');
       }
-      if (!/[?&]verify=/.test(u) && u.indexOf('/p17/ws/') === -1) {
-        u = u.replace(/^wss:\/\/(?:[a-z0-9-]+\.)*(?:chat\.openai\.com|chatgpt\.com)/i, localWs);
-      }
+      u = u.replace(/^wss:\/\/(?:[a-z0-9-]+\.)*(?:chat\.openai\.com|chatgpt\.com)/i, localWs);
       if (basePath) {
         if (u.indexOf('/backend-api/') === 0 || u.indexOf('/api/') === 0 || u.indexOf('/public-api/') === 0 || u.indexOf('/cdn/') === 0) {
           return localOrigin + u;
@@ -221,9 +219,6 @@ class BrowserPatchManager
           ))
         ) {
           return localOrigin + '/ces/noop';
-        }
-        if ((x.protocol === 'wss:' || x.protocol === 'ws:') && (/[?&]verify=/.test(x.href) || x.pathname.indexOf('/p17/ws/') === 0)) {
-          return u;
         }
         if (x.hostname === 'chatgpt.com' || x.hostname.endsWith('.chatgpt.com') || x.hostname === 'chat.openai.com') {
           x.protocol = window.location.protocol;
