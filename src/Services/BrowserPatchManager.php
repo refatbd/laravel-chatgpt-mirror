@@ -158,7 +158,9 @@ class BrowserPatchManager
       if ({$proxyCdnAssets} || /\.(?:m?js|css|json)(?:[?#]|$)/i.test(u)) {
         u = u.replace(/^https:\/\/cdn\.oaistatic\.com\/assets\//i, localOrigin + '/cdn/v2/assets/');
       }
-      u = u.replace(/^wss:\/\/(?:[a-z0-9-]+\.)*(?:chat\.openai\.com|chatgpt\.com)/i, localWs);
+      if (!/[?&]verify=/.test(u) && u.indexOf('/p17/ws/') === -1) {
+        u = u.replace(/^wss:\/\/(?:[a-z0-9-]+\.)*(?:chat\.openai\.com|chatgpt\.com)/i, localWs);
+      }
       if (basePath) {
         if (u.indexOf('/backend-api/') === 0 || u.indexOf('/api/') === 0 || u.indexOf('/public-api/') === 0 || u.indexOf('/cdn/') === 0) {
           return localOrigin + u;
@@ -220,6 +222,9 @@ class BrowserPatchManager
         ) {
           return localOrigin + '/ces/noop';
         }
+        if ((x.protocol === 'wss:' || x.protocol === 'ws:') && (/[?&]verify=/.test(x.href) || x.pathname.indexOf('/p17/ws/') === 0)) {
+          return u;
+        }
         if (x.hostname === 'chatgpt.com' || x.hostname.endsWith('.chatgpt.com') || x.hostname === 'chat.openai.com') {
           x.protocol = window.location.protocol;
           x.host = window.location.host;
@@ -227,6 +232,61 @@ class BrowserPatchManager
         }
       } catch (_e) {}
       return rewriteUrl(u);
+    }
+
+    function isNoopUrl(u) {
+      return typeof u === 'string' && /(?:\/ces\/noop|\/cdn-cgi\/rum)(?:[?#]|$)/.test(u);
+    }
+
+    function packOversizedSentinelHeaders(url, init) {
+      if (!init || !init.body || typeof url !== 'string' || url.indexOf('/backend-api/') === -1 || !init.headers) {
+        return;
+      }
+      var bodyStr = '';
+      if (typeof init.body === 'string') {
+        bodyStr = init.body;
+      } else if (typeof TextDecoder !== 'undefined' && (init.body instanceof ArrayBuffer || ArrayBuffer.isView(init.body))) {
+        try { bodyStr = new TextDecoder().decode(init.body); } catch (_td) { return; }
+      } else {
+        return;
+      }
+      var trimmed = bodyStr.trim();
+      if (trimmed.charAt(0) !== '{') return;
+      try {
+        var parsed = JSON.parse(trimmed);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+        var moved = {};
+        var movedAny = false;
+        if (typeof Headers !== 'undefined' && init.headers instanceof Headers) {
+          var nextHeaders = new Headers();
+          init.headers.forEach(function(val, key) {
+            if (/^openai-sentinel-/i.test(key) && String(val).length > 3500) {
+              moved[key] = String(val);
+              movedAny = true;
+            } else {
+              nextHeaders.append(key, val);
+            }
+          });
+          if (movedAny) init.headers = nextHeaders;
+        } else if (typeof init.headers === 'object') {
+          var copy = {};
+          for (var k in init.headers) {
+            if (!Object.prototype.hasOwnProperty.call(init.headers, k)) continue;
+            var v = init.headers[k];
+            if (/^openai-sentinel-/i.test(k) && String(v).length > 3500) {
+              moved[k] = String(v);
+              movedAny = true;
+            } else {
+              copy[k] = v;
+            }
+          }
+          if (movedAny) init.headers = copy;
+        }
+        if (movedAny) {
+          parsed._unigpt_headers = moved;
+          init.body = JSON.stringify(parsed);
+        }
+      } catch (_pe) {}
     }
 
     function wrapFetch(delegate) {
@@ -238,6 +298,9 @@ class BrowserPatchManager
             input = rel(input.href);
           } else if (input && typeof input === 'object' && typeof input.url === 'string') {
             var rewritten = rel(input.url);
+            if (isNoopUrl(rewritten)) {
+              return Promise.resolve(new Response('', { status: 204 }));
+            }
             if (rewritten !== input.url) {
               var base = {
                 method: input.method, headers: input.headers, mode: input.mode,
@@ -249,6 +312,7 @@ class BrowserPatchManager
                 return input.clone().arrayBuffer().then(function(buf) {
                   base.body = buf;
                   if (init) for (var key in init) base[key] = init[key];
+                  packOversizedSentinelHeaders(rewritten, base);
                   return delegate.call(this, rewritten, base);
                 }.bind(this));
               }
@@ -257,6 +321,10 @@ class BrowserPatchManager
               init = base;
             }
           }
+          if (isNoopUrl(input)) {
+            return Promise.resolve(new Response('', { status: 204 }));
+          }
+          packOversizedSentinelHeaders(input, init);
         } catch (_err) {}
         return delegate.call(this, input, init);
       };
@@ -305,7 +373,10 @@ class BrowserPatchManager
     if (navigator && typeof navigator.sendBeacon === 'function') {
       var origBeacon = navigator.sendBeacon.bind(navigator);
       navigator.sendBeacon = function(url, data) {
-        try { if (typeof url === 'string') url = rel(url); } catch (_e) {}
+        try {
+          if (typeof url === 'string') url = rel(url);
+          if (isNoopUrl(url)) return true;
+        } catch (_e) {}
         return origBeacon(url, data);
       };
     }
