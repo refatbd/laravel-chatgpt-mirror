@@ -2,6 +2,13 @@
 
 All notable changes to `refatbd/laravel-chatgpt-mirror` will be documented in this file.
 
+## [2.3.2] - 2026-12-15
+
+### Fixed
+
+- **ChatGPT works again on shared hosting that refuses large request headers.** `openai-sentinel-*` can run to several kilobytes, and Apache, LiteSpeed and PHP-FPM reject a request header that long before any of this code runs, so those requests failed without reaching the upstream at all. A sentinel header over 3500 characters is now carried inside the JSON body as `_unigpt_headers` and put back as a real header by the proxy before the request leaves the server. Only `openai-sentinel-*` and `x-openai-*` names are restored, and the field is removed from the body first.
+- **Telemetry that goes nowhere no longer costs a round trip.** `/ces/noop` and `/cdn-cgi/rum` are answered without being sent anywhere.
+
 ## [2.3.1] - 2026-12-11
 
 ### Fixed
